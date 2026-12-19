@@ -1,47 +1,82 @@
-# Agentic Healthcare Assistant for Medical Task Automation
+# Banking Customer Support AI Agent (Multi-Agent Architecture)
 
-Capstone project - Applied Generative AI Specialisation (Simplilearn)
+Capstone project for the **Applied Generative AI Specialisation** (Simplilearn).
 
-Repository: https://github.com/asknirajsharma-ctrl/agentic-healthcare-assistant
+A multi-agent GenAI assistant for banking customer support. A Classifier Agent reads each customer message, labels it **Positive Feedback**, **Negative Feedback** or **Query**, and a LangGraph conditional edge routes it to the right handler:
 
-A virtual medical assistant that plans and executes multi-step healthcare tasks:
-book appointments, manage and summarise patient history, and search trusted sources
-(MedlinePlus, WHO) using an agent + RAG + FAISS memory, with a Streamlit LLMOps dashboard.
-
-## Files
-| File | What it is |
+| Agent | What it does |
 |---|---|
-| `Agentic_Healthcare_Assistant.ipynb` | Main notebook: full source code, explanations, demo runs, evaluation |
-| `healthcare_agent.py` | Agent core (same code as the notebook sections), imported by the app |
-| `app.py` | Streamlit dashboard |
-| `requirements.txt` | Python packages |
+| Classifier Agent | LLM classification with JSON output, few-shot examples, rule-based fallback and reviewer feedback memory |
+| Positive Feedback Handler | Warm, personalised thank-you: fixed opening line plus one sentence written by the LLM |
+| Negative Feedback Handler | Creates a unique 6-digit ticket in `support_tickets` (status Unresolved) and replies with empathy |
+| Query Handler | Extracts the ticket number and returns its live status from the database |
 
-## Quick start
-```bash
-git clone https://github.com/asknirajsharma-ctrl/agentic-healthcare-assistant.git
-cd agentic-healthcare-assistant
-pip install -r requirements.txt
-export OPENAI_API_KEY="sk-..."   # optional - without it the project runs in offline demo mode
-jupyter notebook Agentic_Healthcare_Assistant.ipynb   # run all cells
-streamlit run app.py
+Ticket numbers and statuses always come from the database, never from the model.
+
+## Architecture
+
 ```
-On Windows use `set OPENAI_API_KEY=sk-...`.
+                           ┌─────────────────────────┐
+Customer message ─────────►│     Classifier Agent    │  LLM (JSON) + rules
+                           └────────────┬────────────┘
+              ┌─────────────────────────┼─────────────────────────┐
+      Positive feedback         Negative feedback               Query
+              ▼                         ▼                         ▼
+  ┌───────────────────────┐ ┌───────────────────────┐ ┌───────────────────────┐
+  │   Positive Feedback   │ │   Negative Feedback   │ │     Query Handler     │
+  │        Handler        │ │        Handler        │ │                       │
+  │                       │ │                       │ │                       │
+  │  warm thank-you (LLM) │ │   new 6-digit ticket  │ │   extract ticket no.  │
+  │                       │ │   + empathetic reply  │ │    + look up status   │
+  └───────────────────────┘ └───────────┬───────────┘ └───────────┬───────────┘
+                                        ▼                         ▼
+                        ┌──────────────────────────────────────────────────┐
+                        │    SQLite: support_tickets, interaction_logs,    │
+                        │                  user_feedback                   │
+                        └─────────────────────────┬────────────────────────┘
+                                                  ▼
+                  Evaluation   |   Logs and prompt traces   |   Streamlit UI
+```
 
-## Modes
-* **LLM mode** (`OPENAI_API_KEY` set): GPT planner, GPT summaries and RAG answers, OpenAI embeddings, QAEvalChain grading.
-* **Offline mode** (no key): rule-based planner, hashing embeddings, extractive summaries, similarity-based grading.
+## LLMOps
 
-Optional: `TAVILY_API_KEY` adds web search restricted to who.int / nih.gov / medlineplus.gov.
+- **Evaluation:** 34 labelled test cases (including sarcasm, mixed sentiment, unknown tickets and missing ticket numbers), pass/fail QA checks, routing success rate, confusion matrix, and LLM-as-judge scores for empathy, clarity and relevance
+- **Logs and debugging:** every interaction is stored with its full prompt trace; per-agent success, degraded and failure rates
+- **Feedback loop:** reviewer corrections are reused by the classifier
+- **Streamlit dashboard:** Chat, Test scenarios, Tickets, Logs and debugging, Evaluation
 
-## Sample request
-> My 70-year-old father has chronic kidney disease. I want to book a nephrologist for him.
-> Also, can you summarize latest treatment methods?
+## How to run
 
-The agent identifies the patient, summarises his history, books the earliest nephrologist slot,
-and summarises current CKD treatments with cited sources.
+1. Install the libraries: `pip install -r requirements.txt`
+2. Open `Banking_Customer_Support_MultiAgent_Capstone.ipynb`.
+3. In Section 1, enter an OpenAI or Anthropic API key. With no key, the project runs in offline mode with rule-based agents.
+4. Run all cells. The notebook writes the `banking_agent/` package, the SQLite database and `app.py`, then runs the evaluation.
+5. Start the dashboard from the same folder: `streamlit run app.py`
 
-## Dashboard views
-Assistant (chat, plan breakdown, tool trace, memory) · Patient view · Doctor view ·
-Real-time appointment tracker · Latest medical information · Evaluation metrics · Memory & logs
+| Setting | Values |
+|---|---|
+| `LLM_PROVIDER` | `auto` (default), `openai`, `anthropic`, `mock` |
+| `OPENAI_MODEL` / `ANTHROPIC_MODEL` | Model name to use |
+| `OPENAI_BASE_URL` | Optional: any OpenAI-compatible endpoint |
 
-All patient data is synthetic. This is a learning project, not a medical device or medical advice.
+API keys are read from environment variables and are never saved in the notebook.
+
+## Project structure (created by the notebook)
+
+```
+banking_agent/
+  config.py            settings, labels, statuses, LLM provider detection
+  llm.py               one client for OpenAI / Anthropic / offline mode
+  database.py          SQLite: support_tickets, interaction_logs, user_feedback
+  common.py            ticket-number regex, topic detection, trace records
+  classifier_agent.py  Agent 1: Classifier
+  feedback_agent.py    Agent 2: Feedback Handler (positive + negative)
+  query_agent.py       Agent 3: Query Handler
+  workflow.py          LangGraph graph + BankingSupportSystem
+  evaluation.py        test suite, QA checks, LLM-as-judge
+app.py                 Streamlit dashboard
+```
+
+## Author
+
+Niraj Sharma
